@@ -12,6 +12,7 @@
 #include <linalg/Matrix.hpp>
 #include <linalg/PLUFactorisation.hpp>
 #include <iostream>
+#include <stdexcept>
 
 // Convert a permutation matrix to dense form so it can be compared with its expected factor.
 static linalg::Matrix toDenseMatrix(const linalg::PermutationMatrix& P) {
@@ -24,19 +25,6 @@ static linalg::Matrix toDenseMatrix(const linalg::PermutationMatrix& P) {
 	}
 
 	return denseP;
-}
-
-// Print the input and calculated factors so test output shows exactly what was factorised.
-static void printFactorisation(
-	const char* testName,
-	const linalg::Matrix& A,
-	const linalg::PLUFactorisation& factors
-) {
-	std::cout << "\n=== " << testName << " ===\n";
-	std::cout << "Original matrix A:\n" << A << '\n';
-	std::cout << "Permutation matrix P:\n" << factors.P << '\n';
-	std::cout << "Lower factor L:\n" << factors.L << '\n';
-	std::cout << "Upper factor U:\n" << factors.U << '\n';
 }
 
 // Compare the returned factors with independently calculated expected factors.
@@ -85,7 +73,7 @@ static bool checkExpectedFactors(
 	return true;
 }
 
-// Run factorisation, print the computed result, and check its factors against independent expectations.
+// Run factorisation and check its factors against independent expectations.
 static bool testPLUFactorisation(
 	const char* testName,
 	const linalg::Matrix& A,
@@ -97,7 +85,6 @@ static bool testPLUFactorisation(
 
 	try {
 		const linalg::PLUFactorisation actual = A.pluFactorisation();
-		printFactorisation(testName, A, actual);
 		return checkExpectedFactors(
 			testName, A, originalCopy, actual, expectedP, expectedL, expectedU
 		);
@@ -409,100 +396,141 @@ static bool testPLUFactorisationLargerMatrix() {
 	return testPLUFactorisation("Larger 4x4 PLU", A, expectedP, expectedL, expectedU);
 }
 
-//// Verifies factors for a large 4x4 rank deficient matrix
-//static bool testPLUFactorisationLargerRankDeficientMatrix() {
-//	linalg::Matrix A(4, 4);
-//	
-//	A(0, 1) = 2;
-//	A(0, 2) = 4;
-//	A(0, 3) = 2;
-//	
-//	A(1, 0) = 2;
-//	A(1, 1) = 4;
-//	A(1, 2) = 2;
-//	A(1, 3) = 6;
-//	
-//	A(2, 0) = 6;
-//	A(2, 1) = 14;
-//	A(2, 2) = 10;
-//	A(2, 3) = 20;
-//
-//	A(3, 0) = 4;
-//	A(3, 1) = 10;
-//	A(3, 2) = 10;
-//	A(3, 3) = 13;
-//
-//	linalg::Matrix expectedP(4, 4);
-//	expectedP(0, 1) = 1.0;
-//	expectedP(1, 0) = 1.0;
-//	expectedP(2, 3) = 1.0;
-//	expectedP(3, 2) = 1.0;
-//
-//	linalg::Matrix expectedL(4, 4);
-//	expectedL(0, 0) = 1.0;
-//	expectedL(1, 1) = 1.0;
-//	expectedL(2, 0) = 2.0;
-//	expectedL(2, 1) = 1.0;
-//	expectedL(2, 2) = 1.0;
-//	expectedL(3, 0) = 3.0;
-//	expectedL(3, 1) = 1.0;
-//	expectedL(3, 3) = 1.0;
-//
-//	linalg::Matrix expectedU(4, 4);
-//	expectedU(0, 0) = 2;
-//	expectedU(0, 1) = 4;
-//	expectedU(0, 2) = 2.0;
-//	expectedU(0, 3) = 6;
-//	expectedU(1, 1) = 2.0;
-//	expectedU(1, 2) = 4;
-//	expectedU(1, 3) = 2.0;
-//	expectedU(2, 2) = 2.0;
-//	expectedU(2, 3) = -1.0;
-//
-//	return testPLUFactorisation("Larger 4x4 PLU", A, expectedP, expectedL, expectedU);
-//}
-
-
-static bool testPLUSolve() {
+// Verifies solving a system whose factorisation requires row pivoting.
+static bool testSolveWithPivoting() {
 	linalg::Matrix A(3, 3);
-
 	A(0, 1) = 2;
 	A(0, 2) = 1;
-
 	A(1, 0) = 2;
 	A(1, 1) = 5;
 	A(1, 2) = 4;
-
 	A(2, 0) = 4;
 	A(2, 1) = 9;
 	A(2, 2) = 9;
 
-
 	linalg::Matrix b(3, 1);
-
 	b(0, 0) = 1;
 	b(1, 0) = 5;
 	b(2, 0) = 11;
 
+	linalg::Matrix expected(3, 1);
+	expected(0, 0) = 0.5;
+	expected(1, 0) = 0.0;
+	expected(2, 0) = 1.0;
+	const linalg::Matrix originalA = A;
+	const linalg::Matrix originalB = b;
 
-	linalg::Matrix x(3, 1);
-
-	x(0, 0) = 0.5;
-	x(1, 0) = 0;
-	x(2, 0) = 1;
-
-
-	auto factors = A.pluFactorisation();
-	auto solution = factors.solve(b);
-
-	std::cout << solution;
-
-	if (solution.isApprox(x)) {
-		return true;
+	const linalg::Matrix solution = A.pluFactorisation().solve(b);
+	if (!solution.isApprox(expected) || !A.isApprox(originalA) || !b.isApprox(originalB)) {
+		std::cerr << "FAILED: PLU solve with pivoting returned an incorrect solution or modified an input.\n";
+		return false;
 	}
 
-	return false;
+	std::cout << "PASSED: PLU solve with pivoting.\n";
+	return true;
+}
 
+// Verifies solving a system whose factorisation does not need row pivoting.
+static bool testSolveWithoutPivoting() {
+	linalg::Matrix A(2, 2);
+	A(0, 0) = 3.0;
+	A(0, 1) = 1.0;
+	A(1, 0) = 1.0;
+	A(1, 1) = 2.0;
+
+	linalg::Matrix b(2, 1);
+	b(0, 0) = 5.0;
+	b(1, 0) = 5.0;
+
+	linalg::Matrix expected(2, 1);
+	expected(0, 0) = 1.0;
+	expected(1, 0) = 2.0;
+
+	const linalg::Matrix solution = A.pluFactorisation().solve(b);
+	if (!solution.isApprox(expected)) {
+		std::cerr << "FAILED: PLU solve without pivoting returned an incorrect solution.\n";
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve without pivoting.\n";
+	return true;
+}
+
+// Verifies solving rejects a singular system instead of returning an invalid solution.
+static bool testSolveSingularMatrixThrows() {
+	linalg::Matrix A(2, 2);
+	A(0, 0) = 1.0;
+	A(0, 1) = 2.0;
+	A(1, 0) = 2.0;
+	A(1, 1) = 4.0;
+
+	linalg::Matrix b(2, 1);
+	b(0, 0) = 3.0;
+	b(1, 0) = 6.0;
+
+	bool threwInvalidArgument = false;
+	try {
+		(void)A.pluFactorisation().solve(b);
+	}
+	catch (const std::invalid_argument&) {
+		threwInvalidArgument = true;
+	}
+
+	if (!threwInvalidArgument) {
+		std::cerr << "FAILED: PLU solve did not reject a singular matrix.\n";
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve rejects a singular matrix.\n";
+	return true;
+}
+
+// Verifies solving rejects a right-hand side with the wrong number of rows.
+static bool testSolveRejectsIncompatibleRows() {
+	linalg::Matrix A(2, 2);
+	A(0, 0) = 1.0;
+	A(1, 1) = 1.0;
+	linalg::Matrix b(1, 1);
+	bool threwInvalidArgument = false;
+
+	try {
+		(void)A.pluFactorisation().solve(b);
+	}
+	catch (const std::invalid_argument&) {
+		threwInvalidArgument = true;
+	}
+
+	if (!threwInvalidArgument) {
+		std::cerr << "FAILED: PLU solve accepted a right-hand side with incompatible rows.\n";
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve rejects incompatible row dimensions.\n";
+	return true;
+}
+
+// Verifies solving rejects a right-hand side that is not a column vector.
+static bool testSolveRejectsMultipleRightHandSides() {
+	linalg::Matrix A(2, 2);
+	A(0, 0) = 1.0;
+	A(1, 1) = 1.0;
+	linalg::Matrix b(2, 2);
+	bool threwInvalidArgument = false;
+
+	try {
+		(void)A.pluFactorisation().solve(b);
+	}
+	catch (const std::invalid_argument&) {
+		threwInvalidArgument = true;
+	}
+
+	if (!threwInvalidArgument) {
+		std::cerr << "FAILED: PLU solve accepted a multi-column right-hand side.\n";
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve rejects a multi-column right-hand side.\n";
+	return true;
 }
 
 
@@ -510,7 +538,7 @@ int main() {
 	bool allPassed = true;
 
 	// Keep running every test even if an earlier test fails.
-	/*allPassed = testPLUFactorisationWithoutPivoting() && allPassed;
+	allPassed = testPLUFactorisationWithoutPivoting() && allPassed;
 	allPassed = testPLUFactorisationWithFirstPivotSwap() && allPassed;
 	allPassed = testPLUFactorisationWithMultiplePivotSwaps() && allPassed;
 	allPassed = testPLUFactorisationOneByOne() && allPassed;
@@ -519,12 +547,12 @@ int main() {
 	allPassed = testPLUFactorisationTallMatrix() && allPassed;
 	allPassed = testPLUFactorisationRankDeficientSquareMatrix() && allPassed;
 	allPassed = testPLUFactorisationRankDeficientWideMatrix() && allPassed;
-	allPassed = testPLUFactorisationLargerMatrix() && allPassed;*/
-	
-
-	allPassed = testPLUSolve();
-
-	//allPassed = testPLUFactorisationLargerRankDeficientMatrix() && allPassed;
+	allPassed = testPLUFactorisationLargerMatrix() && allPassed;
+	allPassed = testSolveWithPivoting() && allPassed;
+	allPassed = testSolveWithoutPivoting() && allPassed;
+	allPassed = testSolveSingularMatrixThrows() && allPassed;
+	allPassed = testSolveRejectsIncompatibleRows() && allPassed;
+	allPassed = testSolveRejectsMultipleRightHandSides() && allPassed;
 
 	// Return the conventional process status: zero means success, nonzero means failure.
 	return allPassed ? 0 : 1;
