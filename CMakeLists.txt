@@ -59,6 +59,8 @@ add_library(linalg STATIC
     include/linalg/PermutationMatrix.hpp
     src/PLUFactorisation.cpp
     include/linalg/PLUFactorisation.hpp
+    src/TriangularSolve.cpp
+    include/linalg/TriangularSolve.hpp
 )
 
 # Build the reusable library as a static archive. Its header is listed for IDEs
