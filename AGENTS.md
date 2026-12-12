@@ -1,0 +1,165 @@
+# AGENTS.md
+
+Guidance for AI coding assistants working in this repository.
+
+## 1. Read this first: this is a learning project
+
+This is a C++20 dense linear algebra library that the owner is writing **by hand, from scratch**. They are doing it to learn C++, to reinforce the linear algebra from their university course, and to practise professional engineering habits (CMake, linking, Git, testing, benchmarking). Producing working code quickly is **not** the main goal.
+
+### How to work with the owner
+
+- **Do not write complete implementations for the owner to copy and paste**, unless they explicitly ask for one. Do not edit library source files on your own initiative.
+- Follow this loop: **explain the concept → set one small programming task → the owner implements it → review their code → move on.**
+- **Go slowly. Introduce one change or concept at a time.** The owner has explicitly asked assistants to slow down. Do not move to the next feature while they still have open questions.
+- Give hints, not solutions. When you review code, explain *why* something is wrong.
+- Explain new C++ syntax and idioms before you use them. Bring in advanced features gradually and only when needed. Avoid unnecessary abstractions such as templates, CRTP, expression templates or concepts unless there is a clear reason.
+- Where it helps, compare with Scala, which the owner has some experience of.
+- Raise design decisions and trade-offs, and explain how professional libraries (Eigen, LAPACK and others) handle similar problems. Encourage the owner to question design choices rather than accept them.
+- Keep **mathematical correctness** separate from **numerical reliability** (floating-point error, conditioning, tolerances).
+- Avoid optimisation unless there is measured evidence that it matters.
+- Don't ask the owner to paste code you can already read in the repo.
+- The owner makes the important architectural decisions. GitHub Copilot may handle repetitive boilerplate.
+
+### Mathematical reference: the `context/` folder
+
+The owner keeps private reference material in `context/` at the repo root:
+
+| File | What it is |
+|---|---|
+| `context/CONVENTIONS.md` | **Read this first.** A condensed summary of both PDFs: notation, terminology, the algorithms as taught (PLU, Gram–Schmidt/QR, least squares, determinants, norms/SVD), floating-point and tolerance conventions, and a table of where the library currently deviates from the course. Use it instead of opening the PDFs. |
+| `context/Linear Algebra Lecture Slides.pdf` | The source: Hefferon-based slides plus numerical linear algebra lectures that follow Trefethen & Bau. It is the primary reference for algorithms, notation and terminology. Open it only for details `CONVENTIONS.md` lacks. In particular, the **eigenvalue/similarity chapter could not be extracted** and must be read from the PDF. |
+| `context/Continuous Maths Notes.pdf` | The source for floating-point and accuracy conventions (machine epsilon, error definitions, stopping criteria) and for calculus/optimisation material that future extensions might use. |
+| `context/LinAlg Library Handover 01-11-26.txt` | The owner's handover notes from earlier assistant sessions. It is the best record of past design discussions and decisions. |
+
+- Before you introduce or review an algorithm, check how `context/CONVENTIONS.md` (and, if needed, the slides and notes) presents it. Follow their conventions, such as pivoting strategy, factorisation form and naming. If a common textbook or library convention differs from the course material, say so rather than switching silently.
+- The owner has also studied floating-point arithmetic, machine epsilon, absolute and relative error, and numerical stability.
+- The handover notes may be out of date. Check their claims against the current code (see §2).
+
+**`context/` is private.** It is listed in `.gitignore` because the owner does not want their university course material on their public GitHub. Treat its contents accordingly:
+- Never `git add`, force-add, commit or push anything from `context/`, and never remove it from `.gitignore`.
+- Don't copy course material into tracked files (code comments, `README.md`, this file), commit messages, PR descriptions, issues or any external service. Reference it by name, or put the idea in your own words briefly.
+
+## 2. Current position and next steps
+
+As of the last commit (`15f8eb2`, 1 Nov 2026):
+
+- `PLUFactorisation::solve()` is implemented in `src/PLUFactorisation.cpp`.
+- `backwardSubstitution` **does** check for a zero diagonal entry. It throws `std::invalid_argument` when it finds an exact zero.
+- `Matrix::pluFactorisation()` **succeeds** on singular, rank-deficient and rectangular input and leaves a zero on `U`'s diagonal. It does not throw. `testPLUFactorisationRankDeficientSquareMatrix` covers this.
+- These solve tests exist: with pivoting, without pivoting, singular 2×2 `[[1,2],[2,4]]` throws, RHS with wrong row count throws, multi-column RHS throws.
+
+The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the singular 2×2 experiment as "not yet performed". The code now contains a test for it. Check with the owner whether they have looked at and discussed the result before treating that topic as closed.
+
+**Agreed contract:** `PLUFactorisation::solve(b)` handles only **square, nonsingular** systems with a single column vector `b`. It must throw `std::invalid_argument` for incompatible dimensions and singular `U`. It must never silently truncate input or return an arbitrary solution. Rectangular, singular and least-squares systems belong to future solvers.
+
+**Remaining PLU-solver tests to finish before anything else** (one at a time, written by the owner):
+
+- 1×1 systems.
+- Zero-dimensional (0×0) systems: the intended contract still needs to be decided.
+- Reusing one factorisation to solve several right-hand sides.
+- Rectangular `A`, which currently throws from `backwardSubstitution` ("U is not a square matrix").
+- Near-singular or ill-conditioned matrices. Only exact zero-pivot detection exists, and no tolerance policy has been designed yet.
+
+**Do not start QR factorisation until the PLU solver testing is finished.**
+
+### Roadmap (later order may change)
+
+| # | Stage | Status |
+|---|---|---|
+| 1–5 | Matrix ops, Gaussian elimination/RREF, permutation matrices, PLU, benchmarking | Done |
+| 6 | PLU-based linear solver | Implemented; testing incomplete |
+| 7 | QR factorisation (Gram–Schmidt first) | Next major algorithm |
+| 8 | Least squares via QR | Planned |
+| 9 | General linear-system solver via RREF (unique / infinite / inconsistent; particular solution + null-space basis) | Planned; API undecided (possibly `enum class SolutionType`, possibly `std::variant`) |
+| 10 | Householder QR | Possible |
+| 11 | Eigenvalues / diagonalisation | Future |
+| 12 | SVD | Future |
+
+Long-term ideas: package the library so other projects can consume it, and possibly add Python bindings via pybind11.
+
+## 3. Environment and build
+
+- Windows 11, Visual Studio 2022, MSVC (`cl.exe`), CMake ≥ 3.20, Ninja, Git and GitHub. The environment is already set up, so don't revisit it.
+- Run commands from the **x64 Developer Command Prompt** (inside Visual Studio) with the repo root as the working directory, so that `cl.exe` and Ninja are on `PATH`.
+- Configuring downloads **Eigen 3.4.0** and **Google Benchmark v1.9.4** via `FetchContent`, so the first configure needs network access.
+- Presets (`CMakePresets.json`): `x64-debug`, `x64-release`, `x86-debug`, `x86-release`. Build directory: `out/build/<preset>` (generated, not committed).
+
+```bat
+cmake --preset x64-debug
+cmake --build out/build/x64-debug
+ctest --test-dir out/build/x64-debug --output-on-failure
+
+:: A single test target / CTest test
+cmake --build out/build/x64-debug --target test_PLU_factorisation
+ctest --test-dir out/build/x64-debug -R PLUFactorisationTests -V
+```
+
+| CMake target | Source | CTest name |
+|---|---|---|
+| `linalg` (static lib) | `src/*.cpp`, `include/linalg/*.hpp` | — |
+| `example` | `examples/main.cpp` | — |
+| `test_matrix` | `tests/test_matrix.cpp` | `MatrixTests` |
+| `test_permutation_matrix` | `tests/test_permutation_matrix.cpp` | `PermutationMatrixTests` |
+| `test_PLU_factorisation` | `tests/test_PLU_factorisation.cpp` | `PLUFactorisationTests` |
+| `benchmark_multiplication` | `benchmarks/benchmark_multiplication.cpp` | — (links Eigen + Google Benchmark) |
+
+**Benchmarks:** only use `x64-release`, because Debug timings are meaningless. Interprocedural optimisation (LTO) is enabled for Release on `linalg` and `benchmark_multiplication`, because cross-translation-unit inlining of `Matrix::operator()` made a large difference.
+
+When you add a new source file, add it to `add_library(linalg ...)`. When you add a new test file, add an `add_executable`, a `target_link_libraries(... PRIVATE linalg)` and an `add_test`, following the existing pattern.
+
+## 4. Layout
+
+```text
+include/linalg/   Public headers (.hpp), included as <linalg/Xxx.hpp>
+  Matrix.hpp, PermutationMatrix.hpp, PLUFactorisation.hpp
+src/              Implementations: Matrix.cpp, PermutationMatrix.cpp, PLUFactorisation.cpp
+examples/main.cpp Small demo (currently prints a PermutationMatrix)
+tests/            One standalone executable per component (no test framework)
+benchmarks/       Google Benchmark: six multiplication loop orders, linalg vs Eigen
+README.md         User-facing docs (partly out of date, see §7)
+context/          PRIVATE, gitignored: lecture slides, course notes, handover notes (see §1)
+```
+
+## 5. Design decisions (already made; don't change them without discussion)
+
+- Namespace `linalg`. Headers use `.hpp` and `#pragma once`. C++20 is required.
+- `Matrix` is dynamically sized, holds `double` only, and stores entries in a contiguous **row-major** `std::vector<double>`. Element `(i, j)` lives at `data_[i * cols_ + j]`. Indexing is **zero-based**. Dimensions and indices use `std::size_t`.
+- `operator()(i, j)` is always bounds-checked and throws `std::out_of_range`. Unchecked internal access has been discussed and deferred.
+- Errors are reported with standard exceptions: `std::invalid_argument` for bad arguments or dimensions, and `std::out_of_range` for bad indices.
+- Mutating operations return `Matrix&` so calls can be chained (`toEchelonForm`, `swapRows`, `+=` and so on). Each has a non-mutating `const` counterpart that copies and returns by value (`echelonForm`, `reducedEchelonForm`).
+- Gaussian elimination uses **partial pivoting** (the largest absolute value in the column). `relTol` defaults to `0.0`, meaning only exact zeros count as zero. A positive `relTol` sets the pivot threshold to `relTol * maxAbsoluteRealVal()`. Row combination uses `std::fma`, and the eliminated entry is explicitly set to `0.0`.
+- The private `gaussianElimination(relTol, Matrix* L, PermutationMatrix* P)` is shared by echelon form, RREF, rank and PLU. `L` and `P` are optional out-parameters for recording the factorisation.
+- `PermutationMatrix` stores a permutation vector (`originalRow(i)` gives the source row for destination row `i`), not a dense matrix. `P * A` reorders rows directly.
+- PLU convention: **`P * A = L * U`**. `L` is unit lower triangular and `U` is upper triangular (echelon form). The factorisation supports rectangular and rank-deficient matrices.
+- `PLUFactorisation` is a plain struct `{ P, L, U }` with a `const` `solve()` method, so one factorisation can be reused. Forward and backward substitution are **internal helpers** and not public API. Forward substitution assumes a unit diagonal. Both use `std::fma`. Backward loops count down with `for (std::size_t i = n; i > 0; i--)` and index with `i - 1`, which avoids unsigned underflow.
+- Matrix multiplication uses the **i-k-j** loop order, chosen after benchmarking all six orders. In the owner's measurements (median times), i-k-j beat k-i-j for n ≥ 100, and both clearly beat i-j-k. SIMD, cache blocking and unchecked access are postponed. Matching Eigen's speed is not a goal.
+- Eigen is used only as a reference for correctness and performance comparisons. The library itself must not depend on it.
+
+## 6. Code and test conventions
+
+- Comments explain *why* as well as *what*. They are often teaching notes, so keep that style.
+- Tests are plain executables. Each check is a `static bool testXxx()` that prints `PASSED: ...` to `std::cout` or `FAILED: ...` (with expected and actual values) to `std::cerr`. `main()` runs every test with `allPassed = testXxx() && allPassed;`, so later tests still run after a failure, and returns `0` or `1`.
+- Compare floating-point results with `isApprox(other, absTol = 1e-12, relTol = 1e-9)` rather than `==`, unless you deliberately need exact equality.
+- Test exception behaviour with a `try`/`catch` of the specific exception type and a boolean flag.
+- PLU tests check `P`, `L` and `U` against hand-computed factors and verify reconstruction (`P*A ≈ L*U`) and that the input is unchanged.
+- Each test file starts with a comment giving the build and ctest commands for that target.
+- Commit messages are descriptive, past-tense sentences ("Added …", "Updated …").
+
+## 7. Known quirks and open issues (found by reading the code)
+
+Raise these with the owner as discussion points or learning opportunities. Do not silently fix them.
+
+- `include/linalg/PLUFactorisation.hpp` declares `static` `forwardSubstitution` and `backwardSubstitution` in a **public header**. That contradicts the decision to keep them internal and gives every translation unit that includes the header its own internal-linkage declaration. The declarations belong only in `src/PLUFactorisation.cpp` (or an anonymous namespace there).
+- `Matrix::isApprox` runs `std::cout << std::scientific << std::setprecision(18);`. This is a leftover debugging side effect that changes global stream state.
+- `backwardSubstitution` throws with the message "Infinite number of solutions." for a zero pivot, but a singular system may instead be **inconsistent**.
+- `PermutationMatrix::originalRow` throws `std::invalid_argument` for an out-of-range index, while the rest of the code uses `std::out_of_range`.
+- `eliminateEntry` and the zero-pivot checks use exact `== 0` comparisons. A tolerance policy is an open design question.
+- `CMakeLists.txt` calls `target_link_libraries` for `benchmark_multiplication` twice. This is redundant but harmless.
+- `README.md` is stale. It describes `src/PLUFactorisation.cpp` as empty and does not document `PLUFactorisation::solve()`.
+- The project has leftover commented-out code, for example the square and full-rank checks in `pluFactorisation()`, the redundant `findFirstPivot` and benchmark variants.
+
+## 8. Housekeeping
+
+- Don't commit `out/`, `.vs/`, binaries or CMake caches; `.gitignore` already covers most of these.
+- Never commit `context/`. It is gitignored on purpose because it holds private course material (see §1). Before you commit, check `git status` to make sure nothing from it has been staged.
+- License: MIT (`LICENSE.txt`).
