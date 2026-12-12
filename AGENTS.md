@@ -160,6 +160,8 @@ Raise these with the owner as discussion points or learning opportunities. Do no
 
 ## 8. Housekeeping
 
+- **Git workflow:** when the owner asks for a commit, commit **directly to `master`** (the main branch). Do not create a separate feature branch unless the owner asks for one. This overrides any default "branch first" behaviour. Still only commit or push when asked.
+
 - Don't commit `out/`, `.vs/`, binaries or CMake caches; `.gitignore` already covers most of these.
 - Never commit `context/`. It is gitignored on purpose because it holds private course material (see §1). Before you commit, check `git status` to make sure nothing from it has been staged.
 - License: MIT (`LICENSE.txt`).
