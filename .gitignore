@@ -69,3 +69,6 @@ Testing/
 
 # Visual Studio temporary Files
 .vs/
+
+# Context Files
+context/
