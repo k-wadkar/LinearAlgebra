@@ -386,8 +386,6 @@ namespace linalg {
 			return false;
 		}
 
-		std::cout << std::scientific << std::setprecision(18);
-
 		for (std::size_t r = 0; r < (*this).rows(); r++) {
 			for (std::size_t c = 0; c < (*this).cols(); c++) {
 				double a = (*this)(r, c);
