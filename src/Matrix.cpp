@@ -211,7 +211,7 @@ namespace linalg {
 		std::size_t pivotRow = 0;
 		std::size_t selectedCol = 0;
 
-		double absolutePivotThreshold = relTol == 0.0 ? 0.0 : (*this).maxAbsoluteRealVal() * relTol;
+		double absolutePivotThreshold = (relTol == 0.0) ? 0.0 : (*this).maxAbsoluteRealVal() * relTol;
 
 		// Advance through columns, skipping columns without a pivot and advancing rows only when one is found.
 		while (pivotRow < rows_ && selectedCol < cols_) {
