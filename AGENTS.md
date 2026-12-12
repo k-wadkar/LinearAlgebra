@@ -41,10 +41,11 @@ The owner keeps private reference material in `context/` at the repo root:
 
 ## 2. Current position and next steps
 
-As of the last commit (`15f8eb2`, 1 Nov 2026):
+As of 12 Dec 2026 (commit `971bc34`):
 
-- `PLUFactorisation::solve()` is implemented in `src/PLUFactorisation.cpp`.
-- `backwardSubstitution` **does** check for a zero diagonal entry. It throws `std::invalid_argument` when it finds an exact zero.
+- `PLUFactorisation::solve()` is implemented in `src/PLUFactorisation.cpp`. It calls the public triangular solvers `solveUnitLowerTriangular` and `solveUpperTriangular`.
+- **Triangular solvers are public API** (`include/linalg/TriangularSolve.hpp`, `src/TriangularSolve.cpp`), as the owner decided on 12 Dec 2026. There are three free functions in `linalg`: `solveUnitLowerTriangular(L, b)`, `solveLowerTriangular(L, b)` and `solveUpperTriangular(U, y)`. Each takes a single-column right-hand side and reads only its own triangle; the unit version never reads the diagonal. They throw `std::invalid_argument` for non-square matrices or bad dimensions, and the non-unit versions also throw "Zero or infinite solutions." on an exact zero diagonal entry. Shared validation lives in an anonymous-namespace helper, `validateTriangularSystem`. The parameter is named `y` in `solveUpperTriangular` on purpose, to mirror the PLU pipeline (Ly = Pb, Ux = y).
+- **The triangular solvers have no dedicated tests yet.** `solveLowerTriangular` is not called anywhere, so it has never been run. Writing `tests/test_triangular_solve.cpp` (with its own CMake target and `add_test`) is the agreed next step.
 - `Matrix::pluFactorisation()` **succeeds** on singular, rank-deficient and rectangular input and leaves a zero on `U`'s diagonal. It does not throw. `testPLUFactorisationRankDeficientSquareMatrix` covers this.
 - These solve tests exist: with pivoting, without pivoting, singular 2×2 `[[1,2],[2,4]]` throws, RHS with wrong row count throws, multi-column RHS throws.
 
@@ -57,7 +58,7 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 - 1×1 systems.
 - Zero-dimensional (0×0) systems: the intended contract still needs to be decided.
 - Reusing one factorisation to solve several right-hand sides.
-- Rectangular `A`, which currently throws from `backwardSubstitution` ("U is not a square matrix").
+- Rectangular `A`, which currently throws from `solveUpperTriangular` ("Triangular matrix is not a square matrix."), an implementation detail rather than a contract-level message.
 - Near-singular or ill-conditioned matrices. Only exact zero-pivot detection exists, and no tolerance policy has been designed yet.
 
 **Do not start QR factorisation until the PLU solver testing is finished.**
@@ -111,8 +112,8 @@ When you add a new source file, add it to `add_library(linalg ...)`. When you ad
 
 ```text
 include/linalg/   Public headers (.hpp), included as <linalg/Xxx.hpp>
-  Matrix.hpp, PermutationMatrix.hpp, PLUFactorisation.hpp
-src/              Implementations: Matrix.cpp, PermutationMatrix.cpp, PLUFactorisation.cpp
+  Matrix.hpp, PermutationMatrix.hpp, PLUFactorisation.hpp, TriangularSolve.hpp
+src/              Implementations: Matrix.cpp, PermutationMatrix.cpp, PLUFactorisation.cpp, TriangularSolve.cpp
 examples/main.cpp Small demo (currently prints a PermutationMatrix)
 tests/            One standalone executable per component (no test framework)
 benchmarks/       Google Benchmark: six multiplication loop orders, linalg vs Eigen
@@ -131,7 +132,7 @@ context/          PRIVATE, gitignored: lecture slides, course notes, handover no
 - The private `gaussianElimination(relTol, Matrix* L, PermutationMatrix* P)` is shared by echelon form, RREF, rank and PLU. `L` and `P` are optional out-parameters for recording the factorisation.
 - `PermutationMatrix` stores a permutation vector (`originalRow(i)` gives the source row for destination row `i`), not a dense matrix. `P * A` reorders rows directly.
 - PLU convention: **`P * A = L * U`**. `L` is unit lower triangular and `U` is upper triangular (echelon form). The factorisation supports rectangular and rank-deficient matrices.
-- `PLUFactorisation` is a plain struct `{ P, L, U }` with a `const` `solve()` method, so one factorisation can be reused. Forward and backward substitution are **internal helpers** and not public API. Forward substitution assumes a unit diagonal. Both use `std::fma`. Backward loops count down with `for (std::size_t i = n; i > 0; i--)` and index with `i - 1`, which avoids unsigned underflow.
+- `PLUFactorisation` is a plain struct `{ P, L, U }` with a `const` `solve()` method, so one factorisation can be reused. Triangular solves are **public free functions** in `TriangularSolve.hpp` (see §2). Contracts state which triangle is read, and the unit-diagonal assumption is explicit in the name (`solveUnitLowerTriangular`) rather than a `bool` flag. Entries outside the relevant triangle are ignored, as in LAPACK and Eigen. All use `std::fma`. File-private helpers go in an anonymous namespace inside `namespace linalg` in the `.cpp`, not in headers. Backward loops count down with `for (std::size_t i = n; i > 0; i--)` and index with `i - 1`, which avoids unsigned underflow.
 - Matrix multiplication uses the **i-k-j** loop order, chosen after benchmarking all six orders. In the owner's measurements (median times), i-k-j beat k-i-j for n ≥ 100, and both clearly beat i-j-k. SIMD, cache blocking and unchecked access are postponed. Matching Eigen's speed is not a goal.
 - Eigen is used only as a reference for correctness and performance comparisons. The library itself must not depend on it.
 
@@ -149,13 +150,10 @@ context/          PRIVATE, gitignored: lecture slides, course notes, handover no
 
 Raise these with the owner as discussion points or learning opportunities. Do not silently fix them.
 
-- `include/linalg/PLUFactorisation.hpp` declares `static` `forwardSubstitution` and `backwardSubstitution` in a **public header**. That contradicts the decision to keep them internal and gives every translation unit that includes the header its own internal-linkage declaration. The declarations belong only in `src/PLUFactorisation.cpp` (or an anonymous namespace there).
-- `Matrix::isApprox` runs `std::cout << std::scientific << std::setprecision(18);`. This is a leftover debugging side effect that changes global stream state.
-- `backwardSubstitution` throws with the message "Infinite number of solutions." for a zero pivot, but a singular system may instead be **inconsistent**.
 - `PermutationMatrix::originalRow` throws `std::invalid_argument` for an out-of-range index, while the rest of the code uses `std::out_of_range`.
 - `eliminateEntry` and the zero-pivot checks use exact `== 0` comparisons. A tolerance policy is an open design question.
 - `CMakeLists.txt` calls `target_link_libraries` for `benchmark_multiplication` twice. This is redundant but harmless.
-- `README.md` is stale. It describes `src/PLUFactorisation.cpp` as empty and does not document `PLUFactorisation::solve()`.
+- `README.md` is stale. It describes `src/PLUFactorisation.cpp` as empty and does not document `PLUFactorisation::solve()` or the triangular solvers.
 - The project has leftover commented-out code, for example the square and full-rank checks in `pluFactorisation()`, the redundant `findFirstPivot` and benchmark variants.
 
 ## 8. Housekeeping
