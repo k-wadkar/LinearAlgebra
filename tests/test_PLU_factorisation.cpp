@@ -637,6 +637,46 @@ static bool testSolveRejectsRectangularMatrix() {
 	return true;
 }
 
+// Verifies the tolerance contract: solve() rejects only pivots that are exactly zero, never pivots that are merely
+// small (as LAPACK, NumPy and Julia do). Whether an answer is accurate enough is a conditioning question for the
+// caller, not a decision solve() makes.
+//
+// diag(1, 1e-20) has a tiny pivot, but solving it is just one exact division per row, so the answer is accurate.
+// A pivot tolerance would wrongly reject it; this test fails if one is ever added to solve().
+//
+// The ill-conditioned case, e.g. [[1,2],[3,6]] where rounding can leave a pivot of about 1e-16 instead of 0, is
+// deliberately not tested: whether it produces an exact zero depends on rounding details (fma or not), so a test
+// would pin down an accident rather than the contract.
+static bool testSolveAcceptsSmallNonzeroPivot() {
+	linalg::Matrix A(2, 2);
+	A(0, 0) = 1.0;
+	A(1, 1) = 1e-20;
+
+	linalg::Matrix b(2, 1);
+	b(0, 0) = 1.0;
+	b(1, 0) = 1e-20;
+
+	linalg::Matrix expected(2, 1);
+	expected(0, 0) = 1.0;
+	expected(1, 0) = 1.0;
+
+	try {
+		const linalg::Matrix solution = A.pluFactorisation().solve(b);
+		if (!solution.isApprox(expected)) {
+			std::cerr << "FAILED: PLU solve with a small nonzero pivot returned an incorrect solution.\n"
+				<< "Expected:\n" << expected << "\nActual:\n" << solution << '\n';
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: PLU solve rejected a small but nonzero pivot: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve accepts a small nonzero pivot.\n";
+	return true;
+}
+
 // Verifies the main reason for keeping the factorisation as an object: factorise once (about (2/3)n^3 flops),
 // then solve for several right-hand sides at about n^2 flops each. solve() is const, so the compiler already
 // forbids it from modifying the factors; this test checks the observable consequence, that earlier solves
@@ -731,6 +771,7 @@ int main() {
 	allPassed = testSolveReusesFactorisation() && allPassed;
 	allPassed = testSolveEmptySystem() && allPassed;
 	allPassed = testSolveRejectsRectangularMatrix() && allPassed;
+	allPassed = testSolveAcceptsSmallNonzeroPivot() && allPassed;
 
 	// Return the conventional process status: zero means success, nonzero means failure.
 	return allPassed ? 0 : 1;

@@ -56,22 +56,18 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 
 **Decided 13 Dec 2026 (owner), after comparing LAPACK, NumPy/SciPy, Eigen and MATLAB:**
 - **0×0 is valid.** The empty matrix is the invertible identity on ℝ⁰, so `solve()` returns the empty solution, a 0×1 matrix, rather than throwing (as LAPACK, NumPy and MATLAB do). This already works; `testSolveEmptySystem` covers it.
-- **Rectangular `A` is rejected by `solve()` itself**, up front and with a contract-level message, as NumPy and SciPy do. It must not rely on the error from `solveUpperTriangular`. Factorising rectangular `A` stays allowed (as LAPACK's `dgetrf` and SciPy's `lu_factor` allow). `testSolveRejectsRectangularMatrix` checks wide and tall `A` throw `std::invalid_argument`; it passes already, because the triangular solver throws. **The owner still has to add the explicit check to `PLUFactorisation::solve()`.**
+- **Rectangular `A` is rejected by `solve()` itself**, up front and with a contract-level message, as NumPy and SciPy do. It must not rely on the error from `solveUpperTriangular`. Factorising rectangular `A` stays allowed (as LAPACK's `dgetrf` and SciPy's `lu_factor` allow). `testSolveRejectsRectangularMatrix` checks wide and tall `A` throw `std::invalid_argument`. `solve()` now checks `U.rows() != U.cols()` before checking `b`, so a rectangular `A` is reported first, with the message "A is not square. Rectangular systems require a different solver."
+- **Near-singular systems: `solve()` keeps exact-zero detection only** (like LAPACK `dgesv`, NumPy and Julia). It throws only when a pivot is exactly zero and never applies a tolerance. A tiny nonzero pivot is accepted, and an ill-conditioned system may return an inaccurate answer without complaint. Accuracy is a conditioning question (error ≈ cond(A) × ε) for the caller, kept separate from the correctness question of whether the factorisation broke down. Reasons: no major library puts a tolerance in the square solve; pivot size misses some ill-conditioned matrices (e.g. unit upper triangular with −1s above the diagonal, cond ≈ 2ⁿ) and wrongly rejects accurate ones that are merely badly scaled. `testSolveAcceptsSmallNonzeroPivot` pins this down with diag(1, 1e-20). Exactly singular matrices such as `[[1,2],[3,6]]` can leave a pivot of about 1e-16 instead of 0, depending on rounding (with `fma` this is predicted, not yet run), so they are deliberately not tested. A condition-number estimate (like LAPACK `dgecon` / Eigen `rcond()`) is deferred until matrix norms exist. Tolerances remain appropriate for yes/no decisions such as rank, RREF and pivot columns (the existing `relTol`).
 
-**Remaining PLU-solver work to finish before anything else** (one at a time, written by an assistant per §1; any contract decisions, such as the 0×0 case, are the owner's):
-
-- Owner's implementation task: the square-matrix check in `solve()` (see the decision above).
-- Near-singular or ill-conditioned matrices. Only exact zero-pivot detection exists, and no tolerance policy has been designed yet.
-
-**Do not start QR factorisation until the PLU solver testing is finished.**
+**Stage 6 is done.** The contract above is documented in the comment on `solve()` in `include/linalg/PLUFactorisation.hpp`. **QR factorisation (modified Gram–Schmidt) is next.**
 
 ### Roadmap (later order may change)
 
 | # | Stage | Status |
 |---|---|---|
 | 1–5 | Matrix ops, Gaussian elimination/RREF, permutation matrices, PLU, benchmarking | Done |
-| 6 | PLU-based linear solver | Implemented; testing incomplete |
-| 7 | QR factorisation (Gram–Schmidt first) | Next major algorithm |
+| 6 | PLU-based linear solver | Done |
+| 7 | QR factorisation (Gram–Schmidt first) | Next |
 | 8 | Least squares via QR | Planned |
 | 9 | General linear-system solver via RREF (unique / infinite / inconsistent; particular solution + null-space basis) | Planned; API undecided (possibly `enum class SolutionType`, possibly `std::variant`) |
 | 10 | Householder QR | Possible |
@@ -154,7 +150,7 @@ context/          PRIVATE, gitignored: lecture slides, course notes, handover no
 Raise these with the owner as discussion points or learning opportunities. Do not silently fix them.
 
 - `PermutationMatrix::originalRow` throws `std::invalid_argument` for an out-of-range index, while the rest of the code uses `std::out_of_range`.
-- `eliminateEntry` and the zero-pivot checks use exact `== 0` comparisons. A tolerance policy is an open design question.
+- `eliminateEntry` and the zero-pivot checks use exact `== 0` comparisons. For `solve()` this is now the decided contract (see §2). Whether rank, RREF and `pluFactorisation()` should use a nonzero default `relTol` is still open.
 - `CMakeLists.txt` calls `target_link_libraries` for `benchmark_multiplication` twice. This is redundant but harmless.
 - `README.md` is stale. It describes `src/PLUFactorisation.cpp` as empty and does not document `PLUFactorisation::solve()` or the triangular solvers.
 - The project has leftover commented-out code, for example the square and full-rank checks in `pluFactorisation()`, the redundant `findFirstPivot` and benchmark variants.
