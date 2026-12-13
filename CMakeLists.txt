@@ -59,6 +59,8 @@ add_library(linalg STATIC
     include/linalg/PermutationMatrix.hpp
     src/PLUFactorisation.cpp
     include/linalg/PLUFactorisation.hpp
+    src/QRFactorisation.cpp
+    include/linalg/QRFactorisation.hpp
     src/TriangularSolve.cpp
     include/linalg/TriangularSolve.hpp
 )
@@ -149,6 +151,22 @@ target_link_libraries(test_triangular_solve PRIVATE linalg)
 add_test(
     NAME TriangularSolveTests
     COMMAND test_triangular_solve
+)
+
+# ==========================================
+# QR Factorisation Test Executable
+# ==========================================
+
+add_executable(test_QR_factorisation
+    tests/test_QR_factorisation.cpp
+)
+
+target_link_libraries(test_QR_factorisation PRIVATE linalg)
+
+# Tell CTest how to run the QR factorisation tests.
+add_test(
+    NAME QRFactorisationTests
+    COMMAND test_QR_factorisation
 )
 
 

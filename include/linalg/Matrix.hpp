@@ -9,6 +9,7 @@ namespace linalg {
 	
 	class PermutationMatrix;
 	struct PLUFactorisation;
+	struct QRFactorisation;
 	
 	// A dynamically sized matrix of double-precision values.
 	class Matrix {
@@ -99,6 +100,8 @@ namespace linalg {
 		Matrix reducedEchelonForm(double relTol = 0.0) const;
 
 		PLUFactorisation pluFactorisation() const;
+
+		QRFactorisation qrFactorisation() const;
 
 		// Returns the greatest absolute value in the matrix
 		double maxAbsoluteRealVal() const;

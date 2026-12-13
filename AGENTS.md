@@ -61,13 +61,20 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 
 **Stage 6 is done.** The contract above is documented in the comment on `solve()` in `include/linalg/PLUFactorisation.hpp`. **QR factorisation (modified Gram–Schmidt) is next.**
 
+**QR factorisation (stage 7): decided 13 Dec 2026 (owner).** Skeleton only: `Matrix::qrFactorisation()` (in `src/QRFactorisation.cpp`) rejects wide `A` and returns zero matrices of the right shapes. Gram–Schmidt is not written yet. `tests/test_QR_factorisation.cpp` covers shapes (3×3, 5×2, 4×1) and the wide-matrix rejection; its inputs have independent columns so the tests stay valid once MGS exists.
+- **Algorithm:** modified Gram–Schmidt (MGS), as the course recommends; classical GS loses orthogonality. Householder is stage 10.
+- **Reduced (thin) QR:** for m×n `A` with m ≥ n, `Q` is m×n with orthonormal columns and `R` is n×n upper triangular (A = QR). This is what least squares needs, and it is NumPy's default.
+- **Input contract:** throw `std::invalid_argument` for wide `A` (m < n), and on an exactly zero rⱼⱼ (dependent columns), consistent with the PLU exact-zero decision. As with PLU, nearly dependent columns usually give a tiny nonzero rⱼⱼ rather than an exact 0, so they are not rejected.
+- **File layout:** each factorisation's member function is declared in `Matrix.hpp` (a class's members can only be declared inside the class body) but **defined in its own `.cpp`**: `Matrix::pluFactorisation()` now lives in `src/PLUFactorisation.cpp` and `Matrix::qrFactorisation()` in `src/QRFactorisation.cpp`, keeping each algorithm together and `Matrix.cpp` smaller.
+- **API:** a member function `Matrix::qrFactorisation() const` returning a plain struct `QRFactorisation { Matrix Q; Matrix R; }`, mirroring `pluFactorisation()`. The owner chose this for a consistent interface, over a free function (QR needs no private access).
+
 ### Roadmap (later order may change)
 
 | # | Stage | Status |
 |---|---|---|
 | 1–5 | Matrix ops, Gaussian elimination/RREF, permutation matrices, PLU, benchmarking | Done |
 | 6 | PLU-based linear solver | Done |
-| 7 | QR factorisation (Gram–Schmidt first) | Next |
+| 7 | QR factorisation (Gram–Schmidt first) | Design decided; implementation in progress |
 | 8 | Least squares via QR | Planned |
 | 9 | General linear-system solver via RREF (unique / infinite / inconsistent; particular solution + null-space basis) | Planned; API undecided (possibly `enum class SolutionType`, possibly `std::variant`) |
 | 10 | Householder QR | Possible |
@@ -101,6 +108,7 @@ ctest --test-dir out/build/x64-debug -R PLUFactorisationTests -V
 | `test_permutation_matrix` | `tests/test_permutation_matrix.cpp` | `PermutationMatrixTests` |
 | `test_PLU_factorisation` | `tests/test_PLU_factorisation.cpp` | `PLUFactorisationTests` |
 | `test_triangular_solve` | `tests/test_triangular_solve.cpp` | `TriangularSolveTests` |
+| `test_QR_factorisation` | `tests/test_QR_factorisation.cpp` | `QRFactorisationTests` |
 | `benchmark_multiplication` | `benchmarks/benchmark_multiplication.cpp` | — (links Eigen + Google Benchmark) |
 
 **Benchmarks:** only use `x64-release`, because Debug timings are meaningless. Interprocedural optimisation (LTO) is enabled for Release on `linalg` and `benchmark_multiplication`, because cross-translation-unit inlining of `Matrix::operator()` made a large difference.
@@ -111,8 +119,8 @@ When you add a new source file, add it to `add_library(linalg ...)`. When you ad
 
 ```text
 include/linalg/   Public headers (.hpp), included as <linalg/Xxx.hpp>
-  Matrix.hpp, PermutationMatrix.hpp, PLUFactorisation.hpp, TriangularSolve.hpp
-src/              Implementations: Matrix.cpp, PermutationMatrix.cpp, PLUFactorisation.cpp, TriangularSolve.cpp
+  Matrix.hpp, PermutationMatrix.hpp, PLUFactorisation.hpp, QRFactorisation.hpp, TriangularSolve.hpp
+src/              Implementations: Matrix.cpp, PermutationMatrix.cpp, PLUFactorisation.cpp, QRFactorisation.cpp, TriangularSolve.cpp
 examples/main.cpp Small demo (currently prints a PermutationMatrix)
 tests/            One standalone executable per component (no test framework)
 benchmarks/       Google Benchmark: six multiplication loop orders, linalg vs Eigen
@@ -153,7 +161,7 @@ Raise these with the owner as discussion points or learning opportunities. Do no
 - `eliminateEntry` and the zero-pivot checks use exact `== 0` comparisons. For `solve()` this is now the decided contract (see §2). Whether rank, RREF and `pluFactorisation()` should use a nonzero default `relTol` is still open.
 - `CMakeLists.txt` calls `target_link_libraries` for `benchmark_multiplication` twice. This is redundant but harmless.
 - `README.md` is stale. It describes `src/PLUFactorisation.cpp` as empty and does not document `PLUFactorisation::solve()` or the triangular solvers.
-- The project has leftover commented-out code, for example the square and full-rank checks in `pluFactorisation()`, the redundant `findFirstPivot` and benchmark variants.
+- The project has leftover commented-out code, for example the redundant `findFirstPivot` and benchmark variants. (The commented-out checks in `pluFactorisation()` were removed when it moved to `PLUFactorisation.cpp`.)
 
 ## 8. Housekeeping
 
