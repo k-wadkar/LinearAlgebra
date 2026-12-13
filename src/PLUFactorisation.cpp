@@ -4,6 +4,10 @@
 
 namespace linalg {
 	Matrix PLUFactorisation::solve(const Matrix& b) const {
+		if ((*this).U.rows() != (*this).U.cols()) {
+			throw std::invalid_argument("A is not square. Rectangular systems require a different solver.");
+		}
+		
 		if (b.rows() != (*this).P.size() || b.cols() != 1) {
 			throw std::invalid_argument("b has the wrong dimension.");
 		}

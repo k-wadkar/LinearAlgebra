@@ -46,20 +46,21 @@ As of 13 Dec 2026:
 
 - `PLUFactorisation::solve()` is implemented in `src/PLUFactorisation.cpp`. It calls the public triangular solvers `solveUnitLowerTriangular` and `solveUpperTriangular`.
 - **Triangular solvers are public API** (`include/linalg/TriangularSolve.hpp`, `src/TriangularSolve.cpp`), as the owner decided on 12 Dec 2026. There are three free functions in `linalg`: `solveUnitLowerTriangular(L, b)`, `solveLowerTriangular(L, b)` and `solveUpperTriangular(U, y)`. Each takes a single-column right-hand side and reads only its own triangle; the unit version never reads the diagonal. They throw `std::invalid_argument` for non-square matrices or bad dimensions, and the non-unit versions also throw "Zero or infinite solutions." on an exact zero diagonal entry. Shared validation lives in an anonymous-namespace helper, `validateTriangularSystem`. The parameter is named `y` in `solveUpperTriangular` on purpose, to mirror the PLU pipeline (Ly = Pb, Ux = y).
-- **Triangular solvers are tested** in `tests/test_triangular_solve.cpp` (CTest `TriangularSolveTests`): exact hand-built solutions for all three solvers, NaN placed in the entries each solver promises not to read (so any stray read turns the result into NaN), the unit solver accepting a stored zero diagonal, 1×1 systems, an 8×8 residual check, zero-diagonal throws, and dimension validation for every solver. 0×0 systems are deliberately untested until the 0×0 contract is decided (currently a 0×0 matrix with a 0×1 RHS passes validation and returns 0×1).
+- **Triangular solvers are tested** in `tests/test_triangular_solve.cpp` (CTest `TriangularSolveTests`): exact hand-built solutions for all three solvers, NaN placed in the entries each solver promises not to read (so any stray read turns the result into NaN), the unit solver accepting a stored zero diagonal, 1×1 systems, an 8×8 residual check, zero-diagonal throws, and dimension validation for every solver. 0×0 systems are not tested there; a 0×0 matrix with a 0×1 RHS passes validation and returns 0×1, which matches the 0×0 decision below.
 - `Matrix::pluFactorisation()` **succeeds** on singular, rank-deficient and rectangular input and leaves a zero on `U`'s diagonal. It does not throw. `testPLUFactorisationRankDeficientSquareMatrix` covers this.
-- These solve tests exist: with pivoting, without pivoting, singular 2×2 `[[1,2],[2,4]]` throws, RHS with wrong row count throws, multi-column RHS throws.
+- These solve tests exist: with pivoting, without pivoting, singular 2×2 `[[1,2],[2,4]]` throws, RHS with wrong row count throws, multi-column RHS throws, 1×1, reusing one factorisation for several RHS, 0×0 returns 0×1, and wide/tall rectangular `A` throws.
 
 The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the singular 2×2 experiment as "not yet performed". The code now contains a test for it. Check with the owner whether they have looked at and discussed the result before treating that topic as closed.
 
 **Agreed contract:** `PLUFactorisation::solve(b)` handles only **square, nonsingular** systems with a single column vector `b`. It must throw `std::invalid_argument` for incompatible dimensions and singular `U`. It must never silently truncate input or return an arbitrary solution. Rectangular, singular and least-squares systems belong to future solvers.
 
-**Remaining PLU-solver tests to finish before anything else** (one at a time, written by an assistant per §1; any contract decisions, such as the 0×0 case, are the owner's):
+**Decided 13 Dec 2026 (owner), after comparing LAPACK, NumPy/SciPy, Eigen and MATLAB:**
+- **0×0 is valid.** The empty matrix is the invertible identity on ℝ⁰, so `solve()` returns the empty solution, a 0×1 matrix, rather than throwing (as LAPACK, NumPy and MATLAB do). This already works; `testSolveEmptySystem` covers it.
+- **Rectangular `A` is rejected by `solve()` itself**, up front and with a contract-level message, as NumPy and SciPy do. It must not rely on the error from `solveUpperTriangular`. Factorising rectangular `A` stays allowed (as LAPACK's `dgetrf` and SciPy's `lu_factor` allow). `testSolveRejectsRectangularMatrix` checks wide and tall `A` throw `std::invalid_argument`; it passes already, because the triangular solver throws. **The owner still has to add the explicit check to `PLUFactorisation::solve()`.**
 
-- 1×1 systems.
-- Zero-dimensional (0×0) systems: the intended contract still needs to be decided.
-- Reusing one factorisation to solve several right-hand sides.
-- Rectangular `A`, which currently throws from `solveUpperTriangular` ("Triangular matrix is not a square matrix."), an implementation detail rather than a contract-level message.
+**Remaining PLU-solver work to finish before anything else** (one at a time, written by an assistant per §1; any contract decisions, such as the 0×0 case, are the owner's):
+
+- Owner's implementation task: the square-matrix check in `solve()` (see the decision above).
 - Near-singular or ill-conditioned matrices. Only exact zero-pivot detection exists, and no tolerance policy has been designed yet.
 
 **Do not start QR factorisation until the PLU solver testing is finished.**

@@ -533,6 +533,180 @@ static bool testSolveRejectsMultipleRightHandSides() {
 	return true;
 }
 
+// Verifies the smallest nonempty system: P = [1], L = [1], U = A, so solving is one division.
+static bool testSolveOneByOne() {
+	linalg::Matrix A(1, 1);
+	A(0, 0) = -4.0;
+
+	linalg::Matrix b(1, 1);
+	b(0, 0) = 10.0;
+
+	linalg::Matrix expected(1, 1);
+	expected(0, 0) = -2.5;
+
+	const linalg::Matrix solution = A.pluFactorisation().solve(b);
+	if (!solution.isApprox(expected)) {
+		std::cerr << "FAILED: PLU solve of a 1x1 system.\n"
+			<< "Expected:\n" << expected << "\nActual:\n" << solution << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve of a 1x1 system.\n";
+	return true;
+}
+
+// Verifies the empty system. The 0x0 matrix is the (invertible) identity on R^0, so Ax = b has exactly one
+// solution: the empty vector. Like LAPACK, NumPy and MATLAB, solve() returns it (a 0x1 matrix) rather than throwing.
+static bool testSolveEmptySystem() {
+	linalg::Matrix A(0, 0);
+	linalg::Matrix b(0, 1);
+	linalg::Matrix expected(0, 1);
+
+	try {
+		const linalg::Matrix solution = A.pluFactorisation().solve(b);
+
+		// isApprox also compares dimensions, so this checks the result is 0x1 rather than, say, 0x0.
+		if (!solution.isApprox(expected)) {
+			std::cerr << "FAILED: PLU solve of a 0x0 system returned a " << solution.rows() << "x"
+				<< solution.cols() << " result instead of 0x1.\n";
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: PLU solve of a 0x0 system threw: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve of a 0x0 system returns a 0x1 result.\n";
+	return true;
+}
+
+// Verifies solve() rejects rectangular A. PLU factorisation itself accepts rectangular input (as LAPACK's dgetrf
+// does), but solve()'s contract covers only square nonsingular systems; rectangular systems belong to future
+// least-squares and RREF solvers. Both shapes are tested because they reach different code: a wide A has a
+// square L, a tall A does not.
+static bool testSolveRejectsRectangularMatrix() {
+	// Wide (2x3), full row rank, with a right-hand side whose row count matches A.
+	linalg::Matrix wide(2, 3);
+	wide(0, 0) = 1.0;
+	wide(0, 1) = 2.0;
+	wide(0, 2) = 3.0;
+	wide(1, 0) = 4.0;
+	wide(1, 1) = 5.0;
+	wide(1, 2) = 6.0;
+	linalg::Matrix wideB(2, 1);
+	wideB(0, 0) = 1.0;
+	wideB(1, 0) = 1.0;
+
+	// Tall (3x2), full column rank.
+	linalg::Matrix tall(3, 2);
+	tall(0, 0) = 1.0;
+	tall(0, 1) = 2.0;
+	tall(1, 0) = 3.0;
+	tall(1, 1) = 4.0;
+	tall(2, 0) = 5.0;
+	tall(2, 1) = 6.0;
+	linalg::Matrix tallB(3, 1);
+	tallB(0, 0) = 1.0;
+	tallB(1, 0) = 1.0;
+	tallB(2, 0) = 1.0;
+
+	bool wideRejected = false;
+	try {
+		(void)wide.pluFactorisation().solve(wideB);
+	}
+	catch (const std::invalid_argument&) {
+		wideRejected = true;
+	}
+
+	bool tallRejected = false;
+	try {
+		(void)tall.pluFactorisation().solve(tallB);
+	}
+	catch (const std::invalid_argument&) {
+		tallRejected = true;
+	}
+
+	if (!wideRejected || !tallRejected) {
+		std::cerr << "FAILED: PLU solve accepted a rectangular matrix. wide rejected=" << wideRejected
+			<< " tall rejected=" << tallRejected << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: PLU solve rejects wide and tall rectangular matrices.\n";
+	return true;
+}
+
+// Verifies the main reason for keeping the factorisation as an object: factorise once (about (2/3)n^3 flops),
+// then solve for several right-hand sides at about n^2 flops each. solve() is const, so the compiler already
+// forbids it from modifying the factors; this test checks the observable consequence, that earlier solves
+// do not affect later ones.
+static bool testSolveReusesFactorisation() {
+	// Same matrix as testSolveWithPivoting, so the factorisation involves row swaps.
+	linalg::Matrix A(3, 3);
+	A(0, 1) = 2;
+	A(0, 2) = 1;
+	A(1, 0) = 2;
+	A(1, 1) = 5;
+	A(1, 2) = 4;
+	A(2, 0) = 4;
+	A(2, 1) = 9;
+	A(2, 2) = 9;
+
+	const linalg::PLUFactorisation factorisation = A.pluFactorisation();
+
+	// Each right-hand side is A times a chosen solution, so the expected answers are exact.
+	// x1 = e1 and x2 = e2 give b = the first and second columns of A.
+	linalg::Matrix b1(3, 1);
+	b1(0, 0) = 0;
+	b1(1, 0) = 2;
+	b1(2, 0) = 4;
+	linalg::Matrix x1(3, 1);
+	x1(0, 0) = 1;
+
+	linalg::Matrix b2(3, 1);
+	b2(0, 0) = 2;
+	b2(1, 0) = 5;
+	b2(2, 0) = 9;
+	linalg::Matrix x2(3, 1);
+	x2(1, 0) = 1;
+
+	// x3 = (1, -1, 2)  =>  b3 = (0 - 2 + 2, 2 - 5 + 8, 4 - 9 + 18) = (0, 5, 13)
+	linalg::Matrix b3(3, 1);
+	b3(0, 0) = 0;
+	b3(1, 0) = 5;
+	b3(2, 0) = 13;
+	linalg::Matrix x3(3, 1);
+	x3(0, 0) = 1;
+	x3(1, 0) = -1;
+	x3(2, 0) = 2;
+
+	const linalg::Matrix solution1 = factorisation.solve(b1);
+	const linalg::Matrix solution2 = factorisation.solve(b2);
+	const linalg::Matrix solution3 = factorisation.solve(b3);
+
+	// Solving b1 again must give a bit-for-bit identical result. Exact == is deliberate here:
+	// the same operations on the same inputs are deterministic, so any difference would mean
+	// state leaked from one solve into the next.
+	const linalg::Matrix solution1Again = factorisation.solve(b1);
+
+	bool passed = true;
+	if (!solution1.isApprox(x1) || !solution2.isApprox(x2) || !solution3.isApprox(x3)) {
+		std::cerr << "FAILED: reused PLU factorisation returned an incorrect solution.\n"
+			<< "Solutions:\n" << solution1 << '\n' << solution2 << '\n' << solution3 << '\n';
+		passed = false;
+	}
+	if (!(solution1Again == solution1)) {
+		std::cerr << "FAILED: solving the same right-hand side twice gave different results.\n";
+		passed = false;
+	}
+
+	if (passed) {
+		std::cout << "PASSED: one PLU factorisation solves several right-hand sides.\n";
+	}
+	return passed;
+}
+
 
 int main() {
 	bool allPassed = true;
@@ -553,6 +727,10 @@ int main() {
 	allPassed = testSolveSingularMatrixThrows() && allPassed;
 	allPassed = testSolveRejectsIncompatibleRows() && allPassed;
 	allPassed = testSolveRejectsMultipleRightHandSides() && allPassed;
+	allPassed = testSolveOneByOne() && allPassed;
+	allPassed = testSolveReusesFactorisation() && allPassed;
+	allPassed = testSolveEmptySystem() && allPassed;
+	allPassed = testSolveRejectsRectangularMatrix() && allPassed;
 
 	// Return the conventional process status: zero means success, nonzero means failure.
 	return allPassed ? 0 : 1;
