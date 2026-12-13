@@ -11,6 +11,7 @@ This is a C++20 dense linear algebra library that the owner is writing **by hand
 - **Do not write complete implementations for the owner to copy and paste**, unless they explicitly ask for one. Do not edit library source files on your own initiative.
 - Follow this loop: **explain the concept → set one small programming task → the owner implements it → review their code → move on.**
 - **Test code is the exception: assistants write it.** The owner prefers to spend their time on the library itself, so when a testing task comes up, write the tests (following §6) and then explain what they check and why, so the owner still understands the contracts being tested. Library code (`src/`, `include/`) stays hand-written by the owner.
+- **Comments are also the assistant's job.** Write contract comments for public functions (concise: what it computes, shapes, when it throws, what it does not promise) and add any other useful comments in library files **without asking first**. You may also fix error-message wording. Code logic stays the owner's.
 - **Go slowly. Introduce one change or concept at a time.** The owner has explicitly asked assistants to slow down. Do not move to the next feature while they still have open questions.
 - Give hints, not solutions. When you review code, explain *why* something is wrong.
 - Explain new C++ syntax and idioms before you use them. Bring in advanced features gradually and only when needed. Avoid unnecessary abstractions such as templates, CRTP, expression templates or concepts unless there is a clear reason.
@@ -61,11 +62,12 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 
 **Stage 6 is done.** The contract above is documented in the comment on `solve()` in `include/linalg/PLUFactorisation.hpp`. **QR factorisation (modified Gram–Schmidt) is next.**
 
-**QR factorisation (stage 7): decided 13 Dec 2026 (owner).** Skeleton only: `Matrix::qrFactorisation()` (in `src/QRFactorisation.cpp`) rejects wide `A` and returns zero matrices of the right shapes. Gram–Schmidt is not written yet. `tests/test_QR_factorisation.cpp` covers shapes (3×3, 5×2, 4×1) and the wide-matrix rejection; its inputs have independent columns so the tests stay valid once MGS exists.
+**QR factorisation (stage 7): decided 13 Dec 2026 (owner).** **MGS is implemented** in `Matrix::qrFactorisation()` (`src/QRFactorisation.cpp`), with a contract comment in `Matrix.hpp`. `tests/test_QR_factorisation.cpp` covers shapes, hand-built exact factors (1 column, 2×2, tall 3×2, 3×3), properties on a 7×4 matrix (QR ≈ A, QᵀQ ≈ I, QᵀA ≈ R, R exactly upper triangular with positive diagonal, input unchanged), and rejection of wide A, a zero column, exactly dependent columns and non-finite input. The examples are the assistant's own, not the course's, because the repo is public. Remaining for stage 7: decide the 0×0 contract (currently returns 0×0 Q and R), and an experiment showing MGS losing orthogonality on nearly dependent columns.
 - **Algorithm:** modified Gram–Schmidt (MGS), as the course recommends; classical GS loses orthogonality. Householder is stage 10.
 - **Reduced (thin) QR:** for m×n `A` with m ≥ n, `Q` is m×n with orthonormal columns and `R` is n×n upper triangular (A = QR). This is what least squares needs, and it is NumPy's default.
-- **Input contract:** throw `std::invalid_argument` for wide `A` (m < n), and on an exactly zero rⱼⱼ (dependent columns), consistent with the PLU exact-zero decision. As with PLU, nearly dependent columns usually give a tiny nonzero rⱼⱼ rather than an exact 0, so they are not rejected.
+- **Input contract:** throw `std::invalid_argument` for wide `A` (m < n), on an exactly zero rⱼⱼ ("requires linearly independent columns"), consistent with the PLU exact-zero decision, and on a non-finite column norm (Inf/NaN entries, or overflow above about 1e154). The owner decided non-finite input must be rejected; at present that rejection comes from `divideColumn`, so its message is the helper's, not a contract-level one. As with PLU, nearly dependent columns usually give a tiny nonzero rⱼⱼ rather than an exact 0, so they are not rejected.
 - **File layout:** each factorisation's member function is declared in `Matrix.hpp` (a class's members can only be declared inside the class body) but **defined in its own `.cpp`**: `Matrix::pluFactorisation()` now lives in `src/PLUFactorisation.cpp` and `Matrix::qrFactorisation()` in `src/QRFactorisation.cpp`, keeping each algorithm together and `Matrix.cpp` smaller.
+- **Column operations** (dot product, norm, divide a column, column j −= s × column i) are **private helpers in an anonymous namespace in `src/QRFactorisation.cpp`**, working on columns by index in place, with no copies (owner's choice over public vector functions that would copy columns out). They are tested only indirectly through `qrFactorisation()`. Public `dot`/`norm` (with overflow-safe scaling, as LAPACK `dnrm2` does) belong to a later norms stage. MGS works in place: Q starts as a copy of A, and each column becomes qᵢ once processed.
 - **API:** a member function `Matrix::qrFactorisation() const` returning a plain struct `QRFactorisation { Matrix Q; Matrix R; }`, mirroring `pluFactorisation()`. The owner chose this for a consistent interface, over a free function (QR needs no private access).
 
 ### Roadmap (later order may change)
@@ -74,7 +76,7 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 |---|---|---|
 | 1–5 | Matrix ops, Gaussian elimination/RREF, permutation matrices, PLU, benchmarking | Done |
 | 6 | PLU-based linear solver | Done |
-| 7 | QR factorisation (Gram–Schmidt first) | Design decided; implementation in progress |
+| 7 | QR factorisation (Gram–Schmidt first) | MGS implemented and tested; 0×0 contract and orthogonality experiment remain |
 | 8 | Least squares via QR | Planned |
 | 9 | General linear-system solver via RREF (unique / infinite / inconsistent; particular solution + null-space basis) | Planned; API undecided (possibly `enum class SolutionType`, possibly `std::variant`) |
 | 10 | Householder QR | Possible |

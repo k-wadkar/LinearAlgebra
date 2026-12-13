@@ -99,8 +99,16 @@ namespace linalg {
 		// (Non-mutating) Calls toReducedEchelonForm on a copy of the calling object and returns the copy by value
 		Matrix reducedEchelonForm(double relTol = 0.0) const;
 
+		// Computes PA = LU by Gaussian elimination with partial pivoting, for any m x n matrix:
+		// P is an m x m permutation, L is m x m unit lower triangular, and U (m x n) is in echelon form.
+		// Does not throw for singular, rank-deficient or rectangular input; these leave zeros on U's diagonal.
 		PLUFactorisation pluFactorisation() const;
 
+		// Computes the reduced QR factorisation A = QR by modified Gram-Schmidt: Q (m x n) has orthonormal
+		// columns, and R (n x n) is upper triangular with a positive diagonal.
+		// Throws std::invalid_argument if A has more columns than rows, if a column is exactly dependent on
+		// the earlier ones (r_jj exactly zero), or if a column norm is not finite (an Inf/NaN entry, or overflow
+		// for entries above about 1e154). Nearly dependent columns are accepted, but Q may then lose orthogonality.
 		QRFactorisation qrFactorisation() const;
 
 		// Returns the greatest absolute value in the matrix

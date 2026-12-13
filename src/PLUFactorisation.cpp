@@ -17,7 +17,7 @@ namespace linalg {
 		U.gaussianElimination(0.0, &L, &P);
 
 		return { P, L, U };
-	};
+	}
 	
 	Matrix PLUFactorisation::solve(const Matrix& b) const {
 		if ((*this).U.rows() != (*this).U.cols()) {
