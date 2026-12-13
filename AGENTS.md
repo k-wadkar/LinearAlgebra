@@ -10,6 +10,7 @@ This is a C++20 dense linear algebra library that the owner is writing **by hand
 
 - **Do not write complete implementations for the owner to copy and paste**, unless they explicitly ask for one. Do not edit library source files on your own initiative.
 - Follow this loop: **explain the concept → set one small programming task → the owner implements it → review their code → move on.**
+- **Test code is the exception: assistants write it.** The owner prefers to spend their time on the library itself, so when a testing task comes up, write the tests (following §6) and then explain what they check and why, so the owner still understands the contracts being tested. Library code (`src/`, `include/`) stays hand-written by the owner.
 - **Go slowly. Introduce one change or concept at a time.** The owner has explicitly asked assistants to slow down. Do not move to the next feature while they still have open questions.
 - Give hints, not solutions. When you review code, explain *why* something is wrong.
 - Explain new C++ syntax and idioms before you use them. Bring in advanced features gradually and only when needed. Avoid unnecessary abstractions such as templates, CRTP, expression templates or concepts unless there is a clear reason.
@@ -53,7 +54,7 @@ The handover notes (`context/LinAlg Library Handover 01-11-26.txt`) list the sin
 
 **Agreed contract:** `PLUFactorisation::solve(b)` handles only **square, nonsingular** systems with a single column vector `b`. It must throw `std::invalid_argument` for incompatible dimensions and singular `U`. It must never silently truncate input or return an arbitrary solution. Rectangular, singular and least-squares systems belong to future solvers.
 
-**Remaining PLU-solver tests to finish before anything else** (one at a time, written by the owner):
+**Remaining PLU-solver tests to finish before anything else** (one at a time, written by an assistant per §1; any contract decisions, such as the 0×0 case, are the owner's):
 
 - 1×1 systems.
 - Zero-dimensional (0×0) systems: the intended contract still needs to be decided.
