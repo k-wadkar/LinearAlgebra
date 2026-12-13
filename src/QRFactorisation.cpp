@@ -58,12 +58,13 @@ namespace linalg {
 
 		for (std::size_t i = 0; i < (*this).cols(); i++) {
 			// r_ii is the length of what remains of column i after removing q_0 ... q_(i-1).
-			// Exactly zero means column i depended exactly on the earlier columns. A non-finite r_ii
-			// (Inf/NaN input or overflow) is rejected by divideColumn.
+			// Exactly zero means column i depended exactly on the earlier columns. A non-finite r_ii comes from
+			// an Inf/NaN entry, or from squares overflowing for entries above about 1e154. Both are rejected here,
+			// before divideColumn, so the caller gets a contract-level message.
 			R(i, i) = columnNorm(Q, i);
 			
-			if (R(i, i) == 0) {
-				throw std::invalid_argument("Reduced QR factorisation requires linearly independent columns.");
+			if (R(i, i) == 0 || !std::isfinite(R(i, i))) {
+				throw std::invalid_argument("Reduced QR factorisation requires linearly independent columns with finite entries and norms.");
 			}
 			
 			divideColumn(Q, i, R(i, i));

@@ -105,7 +105,7 @@ namespace linalg {
 		PLUFactorisation pluFactorisation() const;
 
 		// Computes the reduced QR factorisation A = QR by modified Gram-Schmidt: Q (m x n) has orthonormal
-		// columns, and R (n x n) is upper triangular with a positive diagonal.
+		// columns, and R (n x n) is upper triangular with a positive diagonal. A with no columns (e.g. 0 x 0) gives empty factors.
 		// Throws std::invalid_argument if A has more columns than rows, if a column is exactly dependent on
 		// the earlier ones (r_jj exactly zero), or if a column norm is not finite (an Inf/NaN entry, or overflow
 		// for entries above about 1e154). Nearly dependent columns are accepted, but Q may then lose orthogonality.

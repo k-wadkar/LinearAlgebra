@@ -357,6 +357,28 @@ static bool testDependentColumnsThrow() {
 }
 
 
+// Verifies the agreed 0x0 contract (consistent with PLU): an empty input is valid and gives empty factors.
+static bool testEmptyMatrix() {
+	const linalg::Matrix A(0, 0);
+
+	try {
+		const linalg::QRFactorisation qr = A.qrFactorisation();
+		const bool shapesOk = qr.Q.rows() == 0 && qr.Q.cols() == 0 && qr.R.rows() == 0 && qr.R.cols() == 0;
+		if (!shapesOk) {
+			std::cerr << "FAILED: 0x0 QR returned Q " << qr.Q.rows() << "x" << qr.Q.cols()
+				<< " and R " << qr.R.rows() << "x" << qr.R.cols() << " instead of empty factors.\n";
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: 0x0 QR threw: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: 0x0 QR returns empty factors.\n";
+	return true;
+}
+
 // Verifies the agreed contract that non-finite input is rejected rather than silently producing Inf/NaN factors.
 // The overflow case has finite entries, but their squares exceed the double range, so the column norm is Inf.
 static bool testNonFiniteInputThrows() {
@@ -394,6 +416,7 @@ int main() {
 	allPassed = testZeroColumnThrows() && allPassed;
 	allPassed = testDependentColumnsThrow() && allPassed;
 	allPassed = testNonFiniteInputThrows() && allPassed;
+	allPassed = testEmptyMatrix() && allPassed;
 
 	// Return the conventional process status: zero means success, nonzero means failure.
 	return allPassed ? 0 : 1;
