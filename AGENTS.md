@@ -41,11 +41,11 @@ The owner keeps private reference material in `context/` at the repo root:
 
 ## 2. Current position and next steps
 
-As of 12 Dec 2026 (commit `971bc34`):
+As of 13 Dec 2026:
 
 - `PLUFactorisation::solve()` is implemented in `src/PLUFactorisation.cpp`. It calls the public triangular solvers `solveUnitLowerTriangular` and `solveUpperTriangular`.
 - **Triangular solvers are public API** (`include/linalg/TriangularSolve.hpp`, `src/TriangularSolve.cpp`), as the owner decided on 12 Dec 2026. There are three free functions in `linalg`: `solveUnitLowerTriangular(L, b)`, `solveLowerTriangular(L, b)` and `solveUpperTriangular(U, y)`. Each takes a single-column right-hand side and reads only its own triangle; the unit version never reads the diagonal. They throw `std::invalid_argument` for non-square matrices or bad dimensions, and the non-unit versions also throw "Zero or infinite solutions." on an exact zero diagonal entry. Shared validation lives in an anonymous-namespace helper, `validateTriangularSystem`. The parameter is named `y` in `solveUpperTriangular` on purpose, to mirror the PLU pipeline (Ly = Pb, Ux = y).
-- **The triangular solvers have no dedicated tests yet.** `solveLowerTriangular` is not called anywhere, so it has never been run. Writing `tests/test_triangular_solve.cpp` (with its own CMake target and `add_test`) is the agreed next step.
+- **Triangular solvers are tested** in `tests/test_triangular_solve.cpp` (CTest `TriangularSolveTests`): exact hand-built solutions for all three solvers, NaN placed in the entries each solver promises not to read (so any stray read turns the result into NaN), the unit solver accepting a stored zero diagonal, 1×1 systems, an 8×8 residual check, zero-diagonal throws, and dimension validation for every solver. 0×0 systems are deliberately untested until the 0×0 contract is decided (currently a 0×0 matrix with a 0×1 RHS passes validation and returns 0×1).
 - `Matrix::pluFactorisation()` **succeeds** on singular, rank-deficient and rectangular input and leaves a zero on `U`'s diagonal. It does not throw. `testPLUFactorisationRankDeficientSquareMatrix` covers this.
 - These solve tests exist: with pivoting, without pivoting, singular 2×2 `[[1,2],[2,4]]` throws, RHS with wrong row count throws, multi-column RHS throws.
 
@@ -102,6 +102,7 @@ ctest --test-dir out/build/x64-debug -R PLUFactorisationTests -V
 | `test_matrix` | `tests/test_matrix.cpp` | `MatrixTests` |
 | `test_permutation_matrix` | `tests/test_permutation_matrix.cpp` | `PermutationMatrixTests` |
 | `test_PLU_factorisation` | `tests/test_PLU_factorisation.cpp` | `PLUFactorisationTests` |
+| `test_triangular_solve` | `tests/test_triangular_solve.cpp` | `TriangularSolveTests` |
 | `benchmark_multiplication` | `benchmarks/benchmark_multiplication.cpp` | — (links Eigen + Google Benchmark) |
 
 **Benchmarks:** only use `x64-release`, because Debug timings are meaningless. Interprocedural optimisation (LTO) is enabled for Release on `linalg` and `benchmark_multiplication`, because cross-translation-unit inlining of `Matrix::operator()` made a large difference.

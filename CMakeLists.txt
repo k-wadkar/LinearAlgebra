@@ -135,6 +135,22 @@ add_test(
     COMMAND test_PLU_factorisation
 )
 
+# ==========================================
+# Triangular Solve Test Executable
+# ==========================================
+
+add_executable(test_triangular_solve
+    tests/test_triangular_solve.cpp
+)
+
+target_link_libraries(test_triangular_solve PRIVATE linalg)
+
+# Tell CTest how to run the triangular solver tests.
+add_test(
+    NAME TriangularSolveTests
+    COMMAND test_triangular_solve
+)
+
 
 # ==========================================
 # Benchmarks
