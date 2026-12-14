@@ -11,6 +11,7 @@
 
 #include <linalg/Matrix.hpp>
 #include <linalg/QRFactorisation.hpp>
+#include <linalg/PLUFactorisation.hpp>
 #include <cmath>
 #include <initializer_list>
 #include <iostream>
@@ -400,6 +401,199 @@ static bool testNonFiniteInputThrows() {
 }
 
 
+// ==========================================
+// Least squares: QRFactorisation::solve
+// ==========================================
+
+// Solves with a fresh factorisation of A and compares x with the expected solution.
+static bool checkSolve(const char* testName, const linalg::Matrix& A, const linalg::Matrix& b,
+	const linalg::Matrix& expected) {
+	try {
+		const linalg::Matrix x = A.qrFactorisation().solve(b);
+		if (!x.isApprox(expected)) {
+			std::cerr << "FAILED: " << testName << " returned an incorrect solution.\n"
+				<< "Expected:\n" << expected << "\nActual:\n" << x << '\n';
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: " << testName << " threw: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: " << testName << ".\n";
+	return true;
+}
+
+static bool testSolveSquareSystem() {
+	// For square A, least squares is an ordinary solve. A x = b with x = (1, -1).
+	const linalg::Matrix A = makeMatrix(2, 2, {
+		3.0, 1.0,
+		4.0, 2.0
+	});
+	const linalg::Matrix b = makeMatrix(2, 1, { 2.0, 2.0 });
+	const linalg::Matrix expected = makeMatrix(2, 1, { 1.0, -1.0 });
+
+	return checkSolve("QR solve of a square system", A, b, expected);
+}
+
+static bool testSolveConsistentTallSystem() {
+	// b = A (2, -1) lies in A's column space, so the least-squares residual is zero and x is exact.
+	const linalg::Matrix A = makeMatrix(3, 2, {
+		1.0, 3.0,
+		2.0, 3.0,
+		2.0, 0.0
+	});
+	const linalg::Matrix b = makeMatrix(3, 1, { -1.0, 1.0, 4.0 });
+	const linalg::Matrix expected = makeMatrix(2, 1, { 2.0, -1.0 });
+
+	return checkSolve("QR solve of a consistent tall system", A, b, expected);
+}
+
+static bool testSolveLineFit() {
+	// Fit y = c + m t through (0,1), (1,2), (2,2), (3,4). The points are not collinear, so there is no exact solution.
+	// By hand from the normal equations: A^T A = [[4,6],[6,14]], A^T b = (9, 18), so c = m = 0.9.
+	// The residual b - Ax = (0.1, 0.2, -0.7, 0.4) is nonzero but must be orthogonal to both columns of A.
+	const linalg::Matrix A = makeMatrix(4, 2, {
+		1.0, 0.0,
+		1.0, 1.0,
+		1.0, 2.0,
+		1.0, 3.0
+	});
+	const linalg::Matrix b = makeMatrix(4, 1, { 1.0, 2.0, 2.0, 4.0 });
+	const linalg::Matrix expected = makeMatrix(2, 1, { 0.9, 0.9 });
+
+	if (!checkSolve("QR least-squares line fit", A, b, expected)) {
+		return false;
+	}
+
+	// The defining property of a least-squares solution: A^T (b - Ax) = 0.
+	const linalg::Matrix x = A.qrFactorisation().solve(b);
+	const linalg::Matrix normalResidual = linalg::transpose(A) * (b - A * x);
+	if (!normalResidual.isApprox(linalg::Matrix(2, 1))) {
+		std::cerr << "FAILED: line-fit residual is not orthogonal to A's columns. A^T(b - Ax):\n" << normalResidual << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: line-fit residual is orthogonal to A's columns.\n";
+	return true;
+}
+
+static bool testSolveMatchesNormalEquations() {
+	// Independent check on a larger, well-conditioned 8x3 problem: for such A, solving the normal equations
+	// A^T A x = A^T b with PLU gives the same x to many digits. (For ill-conditioned A it would not, which is
+	// exactly why solve() avoids them; this test deliberately uses a well-conditioned A.)
+	const std::size_t rows = 8;
+	const std::size_t cols = 3;
+	linalg::Matrix A(rows, cols);
+	linalg::Matrix b(rows, 1);
+	for (std::size_t i = 0; i < rows; i++) {
+		for (std::size_t j = 0; j < cols; j++) {
+			A(i, j) = std::cos(static_cast<double>(2 * i + 3 * j + 1)) + ((i == j) ? 3.0 : 0.0);
+		}
+		b(i, 0) = std::sin(static_cast<double>(i + 1));
+	}
+
+	const linalg::Matrix At = linalg::transpose(A);
+	const linalg::Matrix normalEquationsX = (At * A).pluFactorisation().solve(At * b);
+
+	try {
+		const linalg::Matrix x = A.qrFactorisation().solve(b);
+		const bool matches = x.isApprox(normalEquationsX);
+		const bool orthogonalResidual = (At * (b - A * x)).isApprox(linalg::Matrix(cols, 1));
+		if (!matches || !orthogonalResidual) {
+			std::cerr << "FAILED: 8x3 QR least squares. matches normal equations=" << matches
+				<< " residual orthogonal=" << orthogonalResidual << '\n'
+				<< "QR x:\n" << x << "\nNormal-equations x:\n" << normalEquationsX << '\n';
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: 8x3 QR least squares threw: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: 8x3 QR least squares matches the normal equations and has an orthogonal residual.\n";
+	return true;
+}
+
+static bool testSolveReusesFactorisation() {
+	// One factorisation, two right-hand sides; the second solve must not be affected by the first.
+	const linalg::Matrix A = makeMatrix(3, 2, {
+		1.0, 3.0,
+		2.0, 3.0,
+		2.0, 0.0
+	});
+	const linalg::QRFactorisation qr = A.qrFactorisation();
+
+	const linalg::Matrix b1 = makeMatrix(3, 1, { -1.0, 1.0, 4.0 });  // A (2, -1)
+	const linalg::Matrix b2 = makeMatrix(3, 1, { 3.0, 3.0, 0.0 });   // A (0, 1)
+	const linalg::Matrix x1 = qr.solve(b1);
+	const linalg::Matrix x2 = qr.solve(b2);
+
+	if (!x1.isApprox(makeMatrix(2, 1, { 2.0, -1.0 })) || !x2.isApprox(makeMatrix(2, 1, { 0.0, 1.0 }))) {
+		std::cerr << "FAILED: reused QR factorisation returned an incorrect solution.\n"
+			<< "x1:\n" << x1 << "\nx2:\n" << x2 << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: one QR factorisation solves several right-hand sides.\n";
+	return true;
+}
+
+static bool testSolveEmptySystem() {
+	// Consistent with the 0x0 decisions for PLU solve and QR: an empty system returns the empty 0x1 solution.
+	try {
+		const linalg::Matrix x = linalg::Matrix(0, 0).qrFactorisation().solve(linalg::Matrix(0, 1));
+		if (x.rows() != 0 || x.cols() != 1) {
+			std::cerr << "FAILED: 0x0 QR solve returned " << x.rows() << "x" << x.cols() << " instead of 0x1.\n";
+			return false;
+		}
+	}
+	catch (const std::exception& error) {
+		std::cerr << "FAILED: 0x0 QR solve threw: " << error.what() << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: 0x0 QR solve returns a 0x1 result.\n";
+	return true;
+}
+
+static bool testSolveRejectsBadRightHandSide() {
+	const linalg::QRFactorisation qr = makeMatrix(3, 2, {
+		1.0, 3.0,
+		2.0, 3.0,
+		2.0, 0.0
+	}).qrFactorisation();
+
+	// b must have m = 3 rows (not n = 2) and exactly one column.
+	bool wrongRowsRejected = false;
+	try {
+		(void)qr.solve(linalg::Matrix(2, 1));
+	}
+	catch (const std::invalid_argument&) {
+		wrongRowsRejected = true;
+	}
+
+	bool twoColumnsRejected = false;
+	try {
+		(void)qr.solve(linalg::Matrix(3, 2));
+	}
+	catch (const std::invalid_argument&) {
+		twoColumnsRejected = true;
+	}
+
+	if (!wrongRowsRejected || !twoColumnsRejected) {
+		std::cerr << "FAILED: QR solve accepted a bad right-hand side. wrong rows rejected=" << wrongRowsRejected
+			<< " two columns rejected=" << twoColumnsRejected << '\n';
+		return false;
+	}
+
+	std::cout << "PASSED: QR solve rejects a right-hand side with the wrong shape.\n";
+	return true;
+}
+
+
 int main() {
 	bool allPassed = true;
 
@@ -417,6 +611,13 @@ int main() {
 	allPassed = testDependentColumnsThrow() && allPassed;
 	allPassed = testNonFiniteInputThrows() && allPassed;
 	allPassed = testEmptyMatrix() && allPassed;
+	allPassed = testSolveSquareSystem() && allPassed;
+	allPassed = testSolveConsistentTallSystem() && allPassed;
+	allPassed = testSolveLineFit() && allPassed;
+	allPassed = testSolveMatchesNormalEquations() && allPassed;
+	allPassed = testSolveReusesFactorisation() && allPassed;
+	allPassed = testSolveEmptySystem() && allPassed;
+	allPassed = testSolveRejectsBadRightHandSide() && allPassed;
 
 	// Return the conventional process status: zero means success, nonzero means failure.
 	return allPassed ? 0 : 1;

@@ -1,4 +1,5 @@
 #include <linalg/QRFactorisation.hpp>
+#include <linalg/TriangularSolve.hpp>
 #include <stdexcept>
 #include <cmath>
 
@@ -81,5 +82,17 @@ namespace linalg {
 		}
 
 		return { Q, R };
+	}
+
+	Matrix QRFactorisation::solve(const Matrix& b) const {
+		if (b.rows() != (*this).Q.rows() || b.cols() != 1) {
+			throw std::invalid_argument("b must be a column vector with as many rows as A.");
+		}
+		
+		// Q^T b holds the coordinates of b's projection onto A's column space, in the orthonormal basis q_1 ... q_n.
+		// The part of b outside the column space is dropped here: that is the least-squares residual.
+		linalg::Matrix x = linalg::transpose((*this).Q) * b;
+
+		return linalg::solveUpperTriangular((*this).R, x);
 	}
 }
